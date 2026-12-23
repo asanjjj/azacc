@@ -1,0 +1,59 @@
+<!doctype html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>azacc</title>
+<style>
+:root{color-scheme:light dark;--a:#0f8b72}
+body{margin:0 auto;max-width:600px;padding:16px;font:16px/1.6 system-ui,sans-serif}
+header,nav,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}header b{margin-right:auto;font-size:24px;color:var(--a)}
+input,textarea,button{font:inherit;padding:8px 12px;border-radius:12px;border:1px solid #8886;background:transparent;color:inherit}
+textarea,form input{width:100%;box-sizing:border-box;margin-bottom:8px}
+button{cursor:pointer;transition:border-color .2s}button:hover,.on{border-color:var(--a);color:var(--a)}
+article{border-bottom:1px solid #8884;padding:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body><header></header><main></main><p id="msg" role="status"></p>
+<script>
+const T={th:{login:'เข้าสู่ระบบ',register:'สมัครสมาชิก',logout:'ออกจากระบบ',email:'อีเมล',username:'ชื่อผู้ใช้ (a-z, 0-9, _)',password:'รหัสผ่าน (8 ตัวขึ้นไป)',home:'หน้าแรก',following:'กำลังติดตาม',post:'โพสต์',say:'คิดอะไรอยู่',reply:'ตอบกลับ',del:'ลบ',follow:'ติดตาม',unfollow:'เลิกติดตาม',more:'ดูเพิ่ม',empty:'ยังไม่มีโพสต์',theme:'สลับธีม',err:'ไม่สำเร็จ'},
+en:{login:'Log in',register:'Sign up',logout:'Log out',email:'Email',username:'Username (a-z, 0-9, _)',password:'Password (8+ characters)',home:'Home',following:'Following',post:'Post',say:'What’s on your mind?',reply:'Reply',del:'Delete',follow:'Follow',unfollow:'Unfollow',more:'Load more',empty:'No posts yet',theme:'Theme',err:'Failed'}};
+let lang='th',me,feed='home';
+const t=k=>T[lang][k],head=document.querySelector('header'),main=document.querySelector('main');
+const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e};
+const btn=(label,fn,cls='')=>el('button',{type:'button',textContent:label,className:cls,onclick:()=>fn().catch(show)});
+const show=e=>msg.textContent=t('err')+': '+e.message;
+async function api(path,body,method=body?'POST':'GET'){
+ const r=await fetch('/api/'+path,{method,headers:{'Content-Type':'application/json'},body:body&&JSON.stringify(body)});
+ const d=await r.json();if(!r.ok)throw Error(d.error);msg.textContent='';return d}
+function chrome(){
+ document.documentElement.lang=lang;
+ head.replaceChildren(el('b',{textContent:'azacc'}),
+  btn(lang==='th'?'EN':'ไทย',async()=>{lang=lang==='th'?'en':'th';await render()}),
+  btn(t('theme'),async()=>{const s=document.documentElement.style;s.colorScheme=(s.colorScheme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'))==='dark'?'light':'dark'}));
+ if(me)head.append(el('span',{textContent:'@'+me.username}),btn(t('logout'),async()=>{await api('logout',{});me=null;await render()}))}
+function auth(mode='login'){
+ const fields=(mode==='login'?['email','password']:['username','email','password']).map(n=>el('input',{name:n,placeholder:t(n),type:n==='username'?'text':n,required:true}));
+ const form=el('form',{},...fields,el('button',{textContent:t(mode)}));
+ form.onsubmit=e=>{e.preventDefault();api(mode,Object.fromEntries(new FormData(form))).then(start).catch(show)};
+ const other=mode==='login'?'register':'login';
+ main.replaceChildren(form,el('p',{},btn(t(other),async()=>auth(other))))}
+function card(p){
+ const box=el('div');
+ const comments=async()=>{
+  const list=await api(`posts/${p.id}/comments`),input=el('input',{placeholder:t('reply'),maxLength:300});
+  box.replaceChildren(...list.map(c=>el('div',{textContent:`@${c.username}: ${c.body}`})),
+   el('div',{className:'row'},input,btn(t('reply'),async()=>{await api(`posts/${p.id}/comments`,{body:input.value});await comments()})))};
+ const act=(path,method='POST')=>async()=>{await api(path,method==='POST'?{}:undefined,method);await render()};
+ const row=el('div',{className:'row'},btn('♥ '+p.likes,act(`posts/${p.id}/like`),p.liked?'on':''),btn('💬 '+p.comments,comments));
+ row.append(p.user_id===me.id?btn(t('del'),act(`posts/${p.id}`,'DELETE')):btn(t(p.followed?'unfollow':'follow'),act(`users/${p.user_id}/follow`)));
+ return el('article',{},el('strong',{textContent:'@'+p.username}),el('small',{textContent:' · '+new Date(p.created).toLocaleString(lang)}),el('div',{textContent:p.body}),row,box)}
+async function render(){
+ chrome();if(!me)return auth();
+ const list=el('section'),area=el('textarea',{placeholder:t('say'),maxLength:500,rows:3});
+ const tabs=el('nav',{},...['home','following'].map(f=>btn(t(f),async()=>{feed=f;await render()},feed===f?'on':'')));
+ let last=0;
+ const more=btn(t('more'),()=>load());
+ async function load(){
+  const posts=await api(`posts?feed=${feed}&before=${last}`);
+  list.append(...posts.map(card));last=posts.at(-1)?.id||last;more.hidden=posts.length<20;
+  if(!list.children.length)list.textContent=t('empty')}
+ await load();
+ main.replaceChildren(area,btn(t('post'),async()=>{await api('posts',{body:area.value});await render()}),tabs,list,more)}
+async function start(){me=await api('me');await render()}
+start().catch(()=>render());
+</script></body></html>
